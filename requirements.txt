@@ -1,0 +1,11 @@
+anndata
+cellxgene-census
+datasets
+igraph
+leidenalg
+matplotlib
+numpy
+pandas
+pronto
+pytest
+scanpy
