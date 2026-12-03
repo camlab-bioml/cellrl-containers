@@ -59,7 +59,7 @@ jobs:
           target: cellrl
           build-args: CELLRL_VERSION=${{ steps.version.outputs.cellrl_version }}
           push: true
-          # <cellrl version>-<container tag> is unique per build; the other two move to the newest build
+          # <cellrl version>-<container tag> is unique per build
           tags: |
             ghcr.io/camlab-bioml/cellrl:${{ steps.version.outputs.cellrl_version }}-${{ steps.tag.outputs.tag }}
             ghcr.io/camlab-bioml/cellrl:${{ steps.version.outputs.cellrl_version }}
