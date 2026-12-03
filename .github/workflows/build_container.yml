@@ -12,13 +12,16 @@ jobs:
       packages: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      registry: ${{ steps.tag.outputs.registry }}
       cellrl_version: ${{ steps.version.outputs.cellrl_version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Get tag name
+      - name: Get tag name and registry (repo owner, lowercase)
         id: tag
-        run: echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+        run: |
+          echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> $GITHUB_OUTPUT
 
       - name: Get latest cellrl release tag (empty = skip the cellrl image)
         id: version
@@ -46,8 +49,8 @@ jobs:
           target: deps
           push: true
           tags: |
-            ghcr.io/camlab-bioml/cellrl-deps:${{ steps.tag.outputs.tag }}
-            ghcr.io/camlab-bioml/cellrl-deps:latest
+            ${{ steps.tag.outputs.registry }}/cellrl-deps:${{ steps.tag.outputs.tag }}
+            ${{ steps.tag.outputs.registry }}/cellrl-deps:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -61,9 +64,9 @@ jobs:
           push: true
           # <cellrl version>-<container tag> is unique per build
           tags: |
-            ghcr.io/camlab-bioml/cellrl:${{ steps.version.outputs.cellrl_version }}-${{ steps.tag.outputs.tag }}
-            ghcr.io/camlab-bioml/cellrl:${{ steps.version.outputs.cellrl_version }}
-            ghcr.io/camlab-bioml/cellrl:latest
+            ${{ steps.tag.outputs.registry }}/cellrl:${{ steps.version.outputs.cellrl_version }}-${{ steps.tag.outputs.tag }}
+            ${{ steps.tag.outputs.registry }}/cellrl:${{ steps.version.outputs.cellrl_version }}
+            ${{ steps.tag.outputs.registry }}/cellrl:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -75,6 +78,7 @@ jobs:
       packages: write
     env:
       TAG: ${{ needs.docker.outputs.tag }}
+      REGISTRY: ${{ needs.docker.outputs.registry }}
       CELLRL_VERSION: ${{ needs.docker.outputs.cellrl_version }}
       APPTAINER_DOCKER_USERNAME: ${{ github.actor }}
       APPTAINER_DOCKER_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
@@ -87,14 +91,14 @@ jobs:
 
       - name: Convert and push dependencies .sif
         run: |
-          apptainer build cellrl-deps.sif docker://ghcr.io/camlab-bioml/cellrl-deps:${TAG}
-          apptainer push cellrl-deps.sif oras://ghcr.io/camlab-bioml/cellrl-deps-sif:${TAG}
-          apptainer push cellrl-deps.sif oras://ghcr.io/camlab-bioml/cellrl-deps-sif:latest
+          apptainer build cellrl-deps.sif docker://${REGISTRY}/cellrl-deps:${TAG}
+          apptainer push cellrl-deps.sif oras://${REGISTRY}/cellrl-deps-sif:${TAG}
+          apptainer push cellrl-deps.sif oras://${REGISTRY}/cellrl-deps-sif:latest
 
       - name: Convert and push cellrl .sif
         if: env.CELLRL_VERSION != ''
         run: |
-          apptainer build cellrl.sif docker://ghcr.io/camlab-bioml/cellrl:${CELLRL_VERSION}-${TAG}
-          apptainer push cellrl.sif oras://ghcr.io/camlab-bioml/cellrl-sif:${CELLRL_VERSION}-${TAG}
-          apptainer push cellrl.sif oras://ghcr.io/camlab-bioml/cellrl-sif:${CELLRL_VERSION}
-          apptainer push cellrl.sif oras://ghcr.io/camlab-bioml/cellrl-sif:latest
+          apptainer build cellrl.sif docker://${REGISTRY}/cellrl:${CELLRL_VERSION}-${TAG}
+          apptainer push cellrl.sif oras://${REGISTRY}/cellrl-sif:${CELLRL_VERSION}-${TAG}
+          apptainer push cellrl.sif oras://${REGISTRY}/cellrl-sif:${CELLRL_VERSION}
+          apptainer push cellrl.sif oras://${REGISTRY}/cellrl-sif:latest
