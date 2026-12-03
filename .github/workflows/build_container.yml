@@ -1,0 +1,100 @@
+name: Build container
+on:
+  push:
+    tags:
+      - "*"
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      cellrl_version: ${{ steps.version.outputs.cellrl_version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get tag name
+        id: tag
+        run: echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+
+      - name: Get latest cellrl release tag (empty = skip the cellrl image)
+        id: version
+        run: |
+          v=$(git ls-remote --tags --refs https://github.com/camlab-bioml/cellrl.git \
+                | grep -oE 'refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's#refs/tags/##' \
+                | sort -V | tail -1 || true)
+          [ -z "$v" ] && echo "::warning::No cellrl release tag found; building cellrl-deps only"
+          echo "cellrl_version=${v}" >> $GITHUB_OUTPUT
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Github Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push dependencies image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: deps
+          push: true
+          tags: |
+            ghcr.io/camlab-bioml/cellrl-deps:${{ steps.tag.outputs.tag }}
+            ghcr.io/camlab-bioml/cellrl-deps:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push cellrl image
+        if: steps.version.outputs.cellrl_version != ''
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: cellrl
+          build-args: CELLRL_VERSION=${{ steps.version.outputs.cellrl_version }}
+          push: true
+          # <cellrl version>-<container tag> is unique per build; the other two move to the newest build
+          tags: |
+            ghcr.io/camlab-bioml/cellrl:${{ steps.version.outputs.cellrl_version }}-${{ steps.tag.outputs.tag }}
+            ghcr.io/camlab-bioml/cellrl:${{ steps.version.outputs.cellrl_version }}
+            ghcr.io/camlab-bioml/cellrl:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  singularity:
+    needs: docker
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.docker.outputs.tag }}
+      CELLRL_VERSION: ${{ needs.docker.outputs.cellrl_version }}
+      APPTAINER_DOCKER_USERNAME: ${{ github.actor }}
+      APPTAINER_DOCKER_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Set up Apptainer
+        uses: eWaterCycle/setup-apptainer@v2
+
+      - name: Log in to Github Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | apptainer registry login --username ${{ github.actor }} --password-stdin oras://ghcr.io
+
+      - name: Convert and push dependencies .sif
+        run: |
+          apptainer build cellrl-deps.sif docker://ghcr.io/camlab-bioml/cellrl-deps:${TAG}
+          apptainer push cellrl-deps.sif oras://ghcr.io/camlab-bioml/cellrl-deps-sif:${TAG}
+          apptainer push cellrl-deps.sif oras://ghcr.io/camlab-bioml/cellrl-deps-sif:latest
+
+      - name: Convert and push cellrl .sif
+        if: env.CELLRL_VERSION != ''
+        run: |
+          apptainer build cellrl.sif docker://ghcr.io/camlab-bioml/cellrl:${CELLRL_VERSION}-${TAG}
+          apptainer push cellrl.sif oras://ghcr.io/camlab-bioml/cellrl-sif:${CELLRL_VERSION}-${TAG}
+          apptainer push cellrl.sif oras://ghcr.io/camlab-bioml/cellrl-sif:${CELLRL_VERSION}
+          apptainer push cellrl.sif oras://ghcr.io/camlab-bioml/cellrl-sif:latest
